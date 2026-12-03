@@ -42,9 +42,23 @@ Data is stored in `data/plots.sqlite`, with first-seen dates, price history and 
 Each Sreality listing that passes the filters has its detail page fetched once, so the description can be
 checked against `exclude_keywords`. Agents often list recreational (cottage-only) plots as "stavební".
 
+## Daily run (GitHub Actions)
+
+`.github/workflows/daily.yml` runs every day at **09:00 Prague time**, adjusting automatically for summer and
+winter time. GitHub sometimes starts scheduled jobs 5–20 minutes late.
+
+- **Database:** stored on the `data` branch, which is overwritten on every run. To get it locally:
+  `git fetch origin data && git show origin/data:plots.sqlite > data/plots.sqlite`
+- **Run manually:** repo → Actions → *Daily plot search* → *Run workflow*. Tick *dry run* to skip Telegram.
+  From the terminal: `gh workflow run daily.yml -f dry_run=true`.
+- **Failures:** if a source fails, the run fails and GitHub emails you.
+- **Settings:** commit and push changes to `config.yaml`. The next run uses them.
+
 ## Telegram
 
 1. In Telegram, message **@BotFather** with `/newbot` and copy the token.
 2. Send any message to your new bot.
 3. `export TELEGRAM_BOT_TOKEN=...` and run `python -m plotfinder test-telegram`. This prints your chat id.
 4. `export TELEGRAM_CHAT_ID=...` and run `test-telegram` again. A test message arrives.
+5. Add both as repo secrets for the daily run. Each command prompts for the value, so it stays out of shell history:
+   `gh secret set TELEGRAM_BOT_TOKEN` and `gh secret set TELEGRAM_CHAT_ID`

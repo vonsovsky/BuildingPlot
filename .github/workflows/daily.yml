@@ -1,0 +1,97 @@
+name: Daily plot search
+
+on:
+  schedule:
+    # GitHub cron is UTC. 09:00 in Prague is 07:00 UTC in summer (CEST) and 08:00 UTC in winter (CET).
+    # Both are scheduled; the gate step below lets through only the one matching today's offset.
+    - cron: "0 7 * * *"
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Fetch and score, but do not send to Telegram"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-run
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    # Above fetch.max_run_minutes (340) so the app can pause cleanly and save its resume point.
+    timeout-minutes: 350
+    steps:
+      - name: Gate - only the run that is 09:00 in Prague
+        id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          if [ "$EVENT" != "schedule" ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          zone=$(TZ=Europe/Prague date +%Z)
+          if { [ "$zone" = "CEST" ] && [ "$SCHEDULE" = "0 7 * * *" ]; } || \
+             { [ "$zone" = "CET" ] && [ "$SCHEDULE" = "0 8 * * *" ]; }; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping: cron '$SCHEDULE' is not 09:00 in Prague today ($zone)."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.go == 'true'
+
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.go == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        if: steps.gate.outputs.go == 'true'
+        run: pip install .
+
+      - name: Restore database from the data branch
+        if: steps.gate.outputs.go == 'true'
+        run: |
+          mkdir -p data
+          if git fetch --depth=1 origin data 2>/dev/null; then
+            git show FETCH_HEAD:plots.sqlite > data/plots.sqlite
+            echo "Restored $(du -h data/plots.sqlite | cut -f1) database."
+          else
+            echo "No data branch yet; starting with an empty database."
+          fi
+
+      - name: Search plots and notify
+        if: steps.gate.outputs.go == 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python -m plotfinder -v run --dry-run
+          else
+            python -m plotfinder -v run
+          fi
+
+      - name: Save database to the data branch
+        # Also after a failed or paused run, so progress and resume points are kept.
+        if: always() && steps.gate.outputs.go == 'true' && hashFiles('data/plots.sqlite') != ''
+        run: |
+          tmp=$(mktemp -d)
+          cp data/plots.sqlite "$tmp/"
+          printf '# Data\n\nDatabase written by the daily workflow. Overwritten (force-pushed) on every run.\n' > "$tmp/README.md"
+          cd "$tmp"
+          git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add plots.sqlite README.md
+          git commit -q -m "Data after run ${{ github.run_id }}"
+          git push --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
