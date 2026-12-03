@@ -49,12 +49,6 @@ CREATE TABLE IF NOT EXISTS sent_notifications (
     score REAL NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS user_flags (
-    listing_id TEXT PRIMARY KEY,
-    hidden INTEGER NOT NULL DEFAULT 0,
-    favourite INTEGER NOT NULL DEFAULT 0
-);
-
 -- Resume point for a source whose pass was interrupted by the run time limit.
 CREATE TABLE IF NOT EXISTS fetch_state (
     source TEXT PRIMARY KEY,
@@ -221,7 +215,7 @@ class Database:
             price_changed_at=_dt(r["price_changed_at"]),
         )
 
-    # --- notifications & user flags ---------------------------------------------------------
+    # --- notifications ----------------------------------------------------------------------
 
     def sent_ids(self) -> set[str]:
         return {r[0] for r in self.conn.execute("SELECT DISTINCT listing_id FROM sent_notifications")}
@@ -232,9 +226,6 @@ class Database:
                 "INSERT INTO sent_notifications (listing_id, sent_at, score) VALUES (?, ?, ?)",
                 (listing_id, _ts(now), score),
             )
-
-    def hidden_ids(self) -> set[str]:
-        return {r[0] for r in self.conn.execute("SELECT listing_id FROM user_flags WHERE hidden = 1")}
 
     # --- fetch resume state -----------------------------------------------------------------
 

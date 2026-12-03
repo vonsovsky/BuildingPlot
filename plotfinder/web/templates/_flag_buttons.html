@@ -1,0 +1,11 @@
+<div class="flag-buttons">
+  <button class="outline" hx-post="/plot/{{ l.id }}/favourite?ctx={{ ctx }}"
+          hx-target="closest .flag-buttons" hx-swap="outerHTML">
+    {{ '★ Favourite' if l.id in fav_ids else '☆ Favourite' }}
+  </button>
+  <button class="outline secondary" hx-post="/plot/{{ l.id }}/hidden?ctx={{ ctx }}"
+          {% if ctx == 'card' %}hx-target="closest article"{% else %}hx-target="closest .flag-buttons"{% endif %}
+          hx-swap="outerHTML" title="Hidden plots are never sent to Telegram">
+    {{ 'Unhide' if l.id in hidden_ids else 'Hide' }}
+  </button>
+</div>

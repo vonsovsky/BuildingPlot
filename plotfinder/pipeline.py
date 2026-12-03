@@ -180,9 +180,13 @@ def fetch_details(
 
 
 def pick_candidates(
-    db: Database, settings: Settings, now: datetime, sources_with_details: set[str] = frozenset()
+    db: Database,
+    settings: Settings,
+    now: datetime,
+    sources_with_details: set[str] = frozenset(),
+    hidden_ids: set[str] = frozenset(),
 ) -> list[ScoredListing]:
-    exclude = db.sent_ids() | db.hidden_ids()
+    exclude = db.sent_ids() | hidden_ids
     scored = score_listings(db.active_listings(), settings, now, exclude_ids=exclude)
     ready = [s for s in scored if not needs_details(s.listing, sources_with_details)]
     return [s for s in ready if s.score >= settings.telegram.min_score][: settings.telegram.top_n]
@@ -194,6 +198,7 @@ def run(
     secrets: Secrets,
     *,
     dry_run: bool = False,
+    hidden_ids: set[str] = frozenset(),
     sources: list[Source] | None = None,
     client: PoliteClient | None = None,
     telegram: TelegramClient | None = None,
@@ -218,7 +223,7 @@ def run(
             client.close()
 
     with_details = {s.name for s in sources if s.has_details}
-    report.candidates = pick_candidates(db, settings, now(), with_details)
+    report.candidates = pick_candidates(db, settings, now(), with_details, hidden_ids)
 
     if report.paused:
         report.notify_skipped_reason = "a source pass is unfinished; it resumes on the next run"

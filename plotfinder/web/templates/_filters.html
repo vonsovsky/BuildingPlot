@@ -1,0 +1,29 @@
+<form id="filters" class="filters" action="{{ '/' if mode == 'list' else '/map' }}"
+      {% if mode == 'list' %}hx-get="/" hx-target="#results" hx-push-url="true"
+      hx-trigger="change, keyup changed delay:600ms from:input[type='search']"{% endif %}>
+  <div class="grid">
+    <input type="search" name="q" placeholder="Municipality or district" value="{{ q.q }}">
+    <input type="number" name="price_max" placeholder="Max price (Kč)" step="50000" value="{{ q.price_max if q.price_max is not none else '' }}">
+    <input type="number" name="area_min" placeholder="Min m²" step="50" value="{{ q.area_min|int if q.area_min is not none else '' }}">
+    <input type="number" name="area_max" placeholder="Max m²" step="50" value="{{ q.area_max|int if q.area_max is not none else '' }}">
+    <input type="number" name="max_km" placeholder="Max km to {{ settings.cities|join(' / ') }}" value="{{ q.max_km|int if q.max_km is not none else '' }}">
+  </div>
+  <div class="grid">
+    <select name="region" aria-label="Region">
+      <option value="">Both regions</option>
+      {% for name in REGIONS.values() %}<option {% if q.region == name %}selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+    <select name="show" aria-label="Show">
+      {% for key, label in SHOWS.items() %}<option value="{{ key }}" {% if q.show == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    {% if mode == 'list' %}
+    <select name="sort" aria-label="Sort">
+      {% for key, label in SORTS.items() %}<option value="{{ key }}" {% if q.sort == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    {% endif %}
+    <label style="align-self:center">
+      <input type="checkbox" name="all_plots" value="1" {% if q.all_plots %}checked{% endif %}>
+      Ignore my limits from Settings
+    </label>
+  </div>
+</form>

@@ -23,7 +23,8 @@ def test_parse_estate_total_price_when_listed_per_m2(sreality_json):
     assert listing.region == "Zlínský kraj"
     assert listing.lat and listing.lon
     assert listing.url.endswith("/kromeriz/3323519052")
-    assert listing.images[0].startswith("https://")
+    assert listing.images[0].startswith("https://d18-a.sdn.cz/")
+    assert listing.images[0].endswith("?fl=res,749,562,3|wrm,/watermark/sreality.png,10|shr,,20|jpg,90")
     assert listing.poi["school"] == 1906
     assert listing.poi["bus_public_transport"] == 126
 

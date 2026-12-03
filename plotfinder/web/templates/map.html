@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Map · BuildingPlot{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+{% endblock %}
+{% block content %}
+{% include "_filters.html" %}
+<p class="muted"><span id="count">…</span> ·
+  <span style="color:#16a34a">●</span> score ≥ 0.7
+  <span style="color:#ca8a04">●</span> ≥ 0.5
+  <span style="color:#9ca3af">●</span> lower ·
+  <a id="list-link" href="/">show as list</a></p>
+<div id="map" style="height: 72vh; border-radius: .5rem;"></div>
+<script>
+  const cities = {{ settings.cities|tojson }};
+  const map = L.map('map').setView([49.15, 17.1], 9);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 18, attribution: '&copy; OpenStreetMap contributors'}).addTo(map);
+  for (const [name, [lat, lon]] of Object.entries(cities)) {
+    L.marker([lat, lon], {title: name}).bindTooltip(name, {permanent: true, direction: 'top'}).addTo(map);
+  }
+  const layer = L.layerGroup().addTo(map);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const color = s => s >= 0.7 ? '#16a34a' : s >= 0.5 ? '#ca8a04' : '#9ca3af';
+  const form = document.getElementById('filters');
+
+  async function load() {
+    const params = new URLSearchParams(new FormData(form));
+    for (const [k, v] of [...params]) if (!v) params.delete(k);
+    history.replaceState(null, '', '/map?' + params);
+    document.getElementById('list-link').href = '/?' + params;
+    const data = await (await fetch('/map.json?' + params)).json();
+    layer.clearLayers();
+    for (const p of data.items) {
+      L.circleMarker([p.lat, p.lon], {radius: p.favourite ? 9 : 7, color: color(p.score), weight: p.favourite ? 3 : 1, fillOpacity: .75})
+        .bindPopup(`<b><a href="${esc(p.url)}">${esc(p.place)}</a></b><br>${esc(p.price)} · ${esc(p.area)}<br>⭐ ${p.score.toFixed(2)}`)
+        .addTo(layer);
+    }
+    document.getElementById('count').textContent = `${data.items.length} plots`;
+  }
+  form.addEventListener('change', load);
+  form.addEventListener('submit', e => { e.preventDefault(); load(); });
+  load();
+</script>
+{% endblock %}

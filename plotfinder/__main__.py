@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .config import DEFAULT_CONFIG_PATH, DEFAULT_DB_PATH, Secrets, load_settings
 from .db import Database, utcnow
+from .flags import DEFAULT_FLAGS_PATH, load_flags
 from .notify.telegram import TelegramClient, fmt_czk
 from .pipeline import pick_candidates, run
 from .sources import enabled_sources
@@ -14,9 +15,10 @@ from .sources import enabled_sources
 
 def cmd_run(args: argparse.Namespace) -> int:
     settings = load_settings(args.config)
+    hidden = load_flags(args.flags).hidden
     db = Database(args.db)
     try:
-        report = run(settings, db, Secrets.from_env(), dry_run=args.dry_run)
+        report = run(settings, db, Secrets.from_env(), dry_run=args.dry_run, hidden_ids=hidden)
         for s in report.sources:
             status = "complete" if s.complete else (f"ERROR {s.error}" if s.error else "paused, resumes next run")
             print(
@@ -28,7 +30,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             print(f"details: fetched {d.fetched} of {d.pending} pending descriptions ({d.errors} errors)")
         print(f"\nTop by current settings ({len(report.candidates)} candidate(s) for Telegram):")
         with_details = {s.name for s in enabled_sources(settings) if s.has_details}
-        shown = report.candidates if not args.dry_run else pick_preview(settings, db, with_details)
+        shown = report.candidates if not args.dry_run else pick_preview(settings, db, with_details, hidden)
         for item in shown:
             l = item.listing
             print(
@@ -44,11 +46,11 @@ def cmd_run(args: argparse.Namespace) -> int:
         db.close()
 
 
-def pick_preview(settings, db: Database, with_details: set[str]):
+def pick_preview(settings, db: Database, with_details: set[str], hidden: set[str]):
     preview = settings.model_copy(deep=True)
     preview.telegram.top_n = 5
     preview.telegram.min_score = 0
-    return pick_candidates(db, preview, utcnow(), with_details)
+    return pick_candidates(db, preview, utcnow(), with_details, hidden)
 
 
 def cmd_test_telegram(args: argparse.Namespace) -> int:
@@ -71,10 +73,32 @@ def cmd_test_telegram(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    try:
+        import uvicorn
+
+        from .web.app import create_app
+    except ImportError:
+        print('The web UI needs extra packages: pip install -e ".[web]"', file=sys.stderr)
+        return 2
+    from .sync import SyncError, pull_db
+
+    if not args.no_pull:
+        try:
+            print(pull_db(args.db))
+        except SyncError as exc:
+            print(f"Could not download the database from the data branch, using the local one. ({exc})")
+    app = create_app(config_path=args.config, db_path=args.db, flags_path=args.flags)
+    print(f"Open http://127.0.0.1:{args.port}")
+    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="plotfinder")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
     parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH)
+    parser.add_argument("--flags", type=Path, default=DEFAULT_FLAGS_PATH)
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -84,6 +108,11 @@ def main(argv: list[str] | None = None) -> int:
 
     p_tg = sub.add_parser("test-telegram", help="find your chat id / send a test message")
     p_tg.set_defaults(func=cmd_test_telegram)
+
+    p_serve = sub.add_parser("serve", help="local web UI for browsing listings and editing settings")
+    p_serve.add_argument("--port", type=int, default=8000)
+    p_serve.add_argument("--no-pull", action="store_true", help="do not download the DB from the data branch")
+    p_serve.set_defaults(func=cmd_serve)
 
     args = parser.parse_args(argv)
     logging.basicConfig(

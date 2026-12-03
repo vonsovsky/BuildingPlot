@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Settings · BuildingPlot{% endblock %}
+{% block content %}
+<h2>Settings</h2>
+{% if message %}<p class="{{ 'error' if 'failed' in message else 'ok' }}">{{ message }}</p>{% endif %}
+{% if errors %}<div class="error"><strong>Not saved:</strong><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+
+<div class="grid" style="grid-template-columns: 3fr 2fr; align-items: start;">
+<form method="post" action="/settings" hx-post="/settings/preview" hx-target="#preview"
+      hx-trigger="change, input delay:500ms">
+
+  <fieldset>
+    <legend><strong>Hard limits</strong>: plots outside these are never sent to Telegram</legend>
+    <div class="grid">
+      <label>Min price (Kč)<input type="number" name="filters.price_min" step="50000" value="{{ v['filters.price_min'] }}"></label>
+      <label>Max price (Kč)<input type="number" name="filters.price_max" step="50000" value="{{ v['filters.price_max'] }}"></label>
+    </div>
+    <div class="grid">
+      <label>Min area (m²)<input type="number" name="filters.area_min" step="50" value="{{ v['filters.area_min'] }}"></label>
+      <label>Max area (m²)<input type="number" name="filters.area_max" step="50" value="{{ v['filters.area_max'] }}"></label>
+    </div>
+    <p class="muted" style="margin-bottom:.3rem">Max straight-line distance. The plot must be within the limit of <em>at least one</em> city; leave empty to ignore that city.</p>
+    <div class="grid">
+      {% for city in settings.cities %}
+      <label>{{ city }} (km)<input type="number" name="max_km.{{ city }}" value="{{ v.get('max_km.' ~ city, '') }}"></label>
+      {% endfor %}
+    </div>
+    <label>Regions</label>
+    {% for key, name in REGIONS.items() %}
+    <label><input type="checkbox" name="regions" value="{{ key }}" {% if key in v['regions'] %}checked{% endif %}> {{ name }}</label>
+    {% endfor %}
+  </fieldset>
+
+  <fieldset>
+    <legend><strong>Scoring weights</strong>: what makes an offer "interesting"</legend>
+    {% for name, label in COMPONENT_LABELS.items() %}
+    <label>{{ label }}: <output>{{ v['scoring.' ~ name] }}</output>
+      <input type="range" min="0" max="1" step="0.05" name="scoring.{{ name }}" value="{{ v['scoring.' ~ name] }}"
+             oninput="this.previousElementSibling.value = this.value">
+    </label>
+    {% endfor %}
+  </fieldset>
+
+  <fieldset>
+    <legend><strong>Telegram</strong></legend>
+    <label><input type="checkbox" role="switch" name="telegram.enabled" {% if v['telegram.enabled'] %}checked{% endif %}> Send the daily message</label>
+    <div class="grid">
+      <label>Offers per day<input type="number" min="1" name="telegram.top_n" value="{{ v['telegram.top_n'] }}"></label>
+      <label>Minimum score (0–1)<input type="number" min="0" max="1" step="0.05" name="telegram.min_score" value="{{ v['telegram.min_score'] }}"></label>
+    </div>
+  </fieldset>
+
+  <details>
+    <summary>Exclude keywords, cities, fetching</summary>
+    <label>Exclude keywords: one regular expression per line, matched case-insensitively against title and description
+      <textarea class="mono" name="exclude_keywords" rows="7">{{ v['exclude_keywords'] }}</textarea>
+    </label>
+    <label>Cities: one per line, <code>Name: lat, lon</code>
+      <textarea class="mono" name="cities" rows="3">{{ v['cities'] }}</textarea>
+    </label>
+    <div class="grid">
+      <label>Pause between calls (s)<input type="number" min="0" step="1" name="fetch.delay_seconds" value="{{ v['fetch.delay_seconds'] }}"></label>
+      <label>Max run time (min)<input type="number" min="1" max="340" name="fetch.max_run_minutes" value="{{ v['fetch.max_run_minutes'] }}"></label>
+      <label>Weekly full sweep
+        <select name="fetch.full_sweep_weekday">
+          {% for d in WEEKDAYS %}<option {% if v['fetch.full_sweep_weekday'] == d %}selected{% endif %}>{{ d }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <label><input type="checkbox" name="sources.sreality" {% if v['sources.sreality'] %}checked{% endif %}> Sreality.cz</label>
+  </details>
+
+  <div class="grid" style="margin-top:1rem">
+    <button type="submit" name="action" value="save" class="secondary">Save</button>
+    <button type="submit" name="action" value="push">Save &amp; push to GitHub</button>
+  </div>
+  <p class="muted">"Save" writes <code>config.yaml</code>. "Save &amp; push" also commits it with <code>flags.yaml</code>, so the 09:00 run uses the new settings.</p>
+</form>
+
+<aside id="preview">{% include "_preview.html" %}</aside>
+</div>
+{% endblock %}

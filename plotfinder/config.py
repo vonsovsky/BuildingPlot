@@ -98,9 +98,68 @@ def load_settings(path: Path = DEFAULT_CONFIG_PATH) -> Settings:
     return Settings.model_validate(data)
 
 
+def _tidy(value):
+    """700.0 -> 700 so the YAML stays readable."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, dict):
+        return {k: _tidy(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_tidy(v) for v in value]
+    return value
+
+
+def _merge_into(doc, data: dict, defaults: dict | None) -> None:
+    """Update a ruamel round-trip mapping in place, so comments on unchanged parts survive.
+
+    Keys missing from the file are only added when they differ from the default, so saving
+    unchanged settings leaves the file identical.
+    """
+    from ruamel.yaml.comments import CommentedMap, CommentedSeq
+
+    defaults = defaults or {}
+    for key in [k for k in doc if k not in data]:
+        del doc[key]
+    for key, value in data.items():
+        current = doc.get(key)
+        if key not in doc and key in defaults and defaults[key] == value:
+            continue
+        if isinstance(value, dict) and isinstance(current, CommentedMap):
+            sub_defaults = defaults.get(key)
+            _merge_into(current, value, sub_defaults if isinstance(sub_defaults, dict) else None)
+        elif current == value:
+            continue  # unchanged: keep its formatting and comments
+        elif isinstance(value, list) and value and all(isinstance(v, (int, float)) for v in value):
+            seq = CommentedSeq(value)
+            seq.fa.set_flow_style()  # e.g. city coordinates stay on one line: [49.19, 16.61]
+            doc[key] = seq
+        else:
+            doc[key] = value
+
+
 def save_settings(settings: Settings, path: Path = DEFAULT_CONFIG_PATH) -> None:
-    data = settings.model_dump(mode="json")
-    path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    """Write settings, keeping the comments already in the file (needs the `web` extra: ruamel.yaml)."""
+    data = _tidy(settings.model_dump(mode="json"))
+    try:
+        from ruamel.yaml import YAML
+    except ImportError:
+        path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        return
+    rt = YAML()
+    rt.preserve_quotes = True
+    rt.width = 4096
+    rt.indent(mapping=2, sequence=4, offset=2)
+    rt.representer.add_representer(
+        type(None), lambda rep, _: rep.represent_scalar("tag:yaml.org,2002:null", "null")
+    )
+    from ruamel.yaml.comments import CommentedMap
+
+    doc = rt.load(path.read_text(encoding="utf-8")) if path.exists() else None
+    if not isinstance(doc, CommentedMap):
+        doc = CommentedMap()
+    _merge_into(doc, data, _tidy(Settings().model_dump(mode="json")))
+    with path.open("w", encoding="utf-8") as fh:
+        rt.dump(doc, fh)
 
 
 @dataclass(frozen=True)

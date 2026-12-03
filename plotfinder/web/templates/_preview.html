@@ -1,0 +1,28 @@
+<article>
+  <header><strong>Preview with these settings</strong> <span class="muted">(not saved yet)</span></header>
+  {% if errors %}
+    <div class="error"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
+  {% elif preview %}
+    <p><strong>{{ preview.passing }}</strong> of {{ preview.total_active }} plots pass your limits
+      {% if preview.excluded_count %}<span class="muted">(+{{ preview.excluded_count }} hidden by keywords)</span>{% endif %}.
+      {{ preview.unsent }} not sent yet.</p>
+    <p>Next Telegram message:
+      {% if preview.would_send %}<strong>{{ preview.would_send|length }} plot{{ '' if preview.would_send|length == 1 else 's' }}</strong>
+      {% else %}<strong>nothing</strong>: no unsent plot reaches the minimum score {{ preview.min_score }}{% endif %}</p>
+    <table>
+      <thead><tr><th>Score</th><th>Plot</th><th>Price</th></tr></thead>
+      <tbody>
+      {% for s in preview.top %}
+        <tr>
+          <td>{{ "%.2f"|format(s.score) }}{% if s in preview.would_send %} 📨{% endif %}</td>
+          <td><a href="/plot/{{ s.listing.id }}">{{ s.listing.municipality }}</a><br><span class="muted">{{ s.listing.area_m2|m2 }} · {{ s.distances_km|dist }}</span></td>
+          <td>{{ s.listing.price_czk|czk }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="3" class="muted">No unsent plots match.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted">📨 = would be sent at 09:00.</p>
+  {% endif %}
+</article>

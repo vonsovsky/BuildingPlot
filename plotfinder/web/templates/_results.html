@@ -1,0 +1,16 @@
+<p class="muted">
+  <strong>{{ total }}</strong> plot{{ '' if total == 1 else 's' }}
+  {% if not q.all_plots and q.show in ('all', 'new') %}within your limits{% endif %}
+  · page {{ q.page }} of {{ pages }}
+  · <a href="/map?{{ q.to_params(page=None) }}">show on map</a>
+</p>
+<div class="cards">
+  {% for item in items %}{% include "_card.html" %}{% else %}<p>No plots match these filters.</p>{% endfor %}
+</div>
+{% if pages > 1 %}
+<div class="pager">
+  {% if q.page > 1 %}<a href="/?{{ q.to_params(page=q.page - 1) }}" hx-get="/?{{ q.to_params(page=q.page - 1) }}" hx-target="#results" hx-push-url="true">← Previous</a>{% endif %}
+  <span class="muted">{{ q.page }} / {{ pages }}</span>
+  {% if q.page < pages %}<a href="/?{{ q.to_params(page=q.page + 1) }}" hx-get="/?{{ q.to_params(page=q.page + 1) }}" hx-target="#results" hx-push-url="true">Next →</a>{% endif %}
+</div>
+{% endif %}

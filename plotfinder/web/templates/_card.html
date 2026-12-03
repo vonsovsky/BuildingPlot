@@ -1,0 +1,25 @@
+{% set l = item.listing %}{% set ctx = 'card' %}
+<article class="card">
+  <a href="/plot/{{ l.id }}">
+    {% if l.images %}<img class="photo" src="{{ l.images[0] }}" loading="lazy" alt="" referrerpolicy="no-referrer">
+    {% else %}<div class="photo"></div>{% endif %}
+  </a>
+  <div class="body">
+    <div>
+      <span class="score" title="Score by your settings">⭐ {{ "%.2f"|format(item.score) }}</span>
+      {% if l.first_seen and (now - l.first_seen).days < new_days %}<span class="badge new">new</span>{% endif %}
+      {% if l.previous_price_czk and l.price_czk and l.price_czk < l.previous_price_czk %}<span class="badge drop">price ↓</span>{% endif %}
+      {% if l.id in fav_ids %}<span class="badge fav">★</span>{% endif %}
+      {% if l.id in sent_ids %}<span class="badge sent">sent</span>{% endif %}
+      {% if q.all_plots or q.show in ('hidden', 'favourites', 'sent') %}
+        {% set excl = matched_exclusion(l, settings) %}{% if excl %}<span class="badge excl" title="exclude_keywords match">“{{ excl }}”</span>{% endif %}
+      {% endif %}
+    </div>
+    <h4><a href="/plot/{{ l.id }}">{{ l.municipality or l.title }}</a></h4>
+    <div class="muted">{{ l.district }} · {{ l.source }}</div>
+    <div><strong>{{ l.price_czk|czk }}</strong> · {{ l.area_m2|m2 }}{% if l.price_m2 %} · {{ l.price_m2|czk }}/m²{% endif %}</div>
+    <div class="muted">{{ item.distances_km|dist }}</div>
+    {% if item.reasons %}<div class="muted">{{ item.reasons|join(', ') }}</div>{% endif %}
+    {% include "_flag_buttons.html" %}
+  </div>
+</article>

@@ -9,6 +9,8 @@ from .base import Details, Page
 
 API_URL = "https://www.sreality.cz/api/v1/estates/search"
 DETAIL_URL = "https://www.sreality.cz/api/v1/estates/{hash_id}"
+# 749×562 watermarked JPEG, a preset Sreality's own pages use. JPEG so Telegram's sendPhoto accepts it.
+IMAGE_PARAMS = "?fl=res,749,562,3|wrm,/watermark/sreality.png,10|shr,,20|jpg,90"
 
 # Sreality's locality_region_id values.
 REGION_IDS = {"jihomoravsky": 14, "zlinsky": 9}
@@ -85,6 +87,13 @@ def parse_area(title: str) -> float | None:
     return float(digits) if digits else None
 
 
+def image_url(url: str) -> str:
+    """The image CDN rejects bare URLs (401) and only accepts the size presets Sreality itself uses."""
+    if url.startswith("//"):
+        url = "https:" + url
+    return url if "?" in url else url + IMAGE_PARAMS
+
+
 def _price(value: Any) -> int | None:
     # Sreality uses 0/1 Kč for "price on request".
     if value is None or value <= 1:
@@ -124,6 +133,6 @@ def parse_estate(r: dict[str, Any]) -> Listing:
         municipality=municipality,
         district=loc.get("district"),
         region=loc.get("region"),
-        images=["https:" + u if u.startswith("//") else u for u in (r.get("advert_images") or [])],
+        images=[image_url(u) for u in (r.get("advert_images") or [])],
         poi=poi,
     )

@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}{{ l.municipality or l.title }} · BuildingPlot{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+{% endblock %}
+{% block content %}
+<p><a href="javascript:history.back()">← Back</a></p>
+<hgroup>
+  <h2>{{ l.municipality or l.title }}</h2>
+  <p>{{ l.title }} · {{ l.district }}, {{ l.region }}</p>
+</hgroup>
+<p>
+  <span class="score">⭐ {{ "%.2f"|format(item.score) }}</span>
+  <span class="muted">first seen {{ l.first_seen|date }} · last seen {{ l.last_seen|date }} · {{ l.source }}</span>
+  {% if l.removed_at %}<span class="badge removed">removed {{ l.removed_at|date }}</span>{% endif %}
+  {% if l.id in sent_ids %}<span class="badge sent">sent to Telegram</span>{% endif %}
+</p>
+{% if excluded %}<p class="error">Hidden by your <code>exclude_keywords</code>: matched “<mark>{{ excluded }}</mark>” (highlighted below).</p>{% endif %}
+{% if not passes %}<p class="muted">⚠ Outside your hard limits from Settings (price, area or distance).</p>{% endif %}
+{% include "_flag_buttons.html" %}
+
+{% if l.images %}<div class="gallery" style="margin-top:1rem">{% for img in l.images %}<img src="{{ img }}" alt="" referrerpolicy="no-referrer">{% endfor %}</div>{% endif %}
+
+<div class="grid">
+  <article>
+    <header><strong>{{ l.price_czk|czk }}</strong></header>
+    <p>{{ l.area_m2|m2 }}{% if l.price_m2 %} · {{ l.price_m2|czk }}/m²{% endif %}</p>
+    {% if l.price_note %}<p class="muted">Price note: {{ l.price_note }}</p>{% endif %}
+    <p>{{ item.distances_km|dist }} <span class="muted">(straight line)</span></p>
+    <a role="button" href="{{ l.url }}" target="_blank" rel="noopener">Open on {{ l.source }} ↗</a>
+  </article>
+  <article>
+    <header><strong>Score breakdown</strong></header>
+    <table>
+      {% for name, value in item.components.items() %}
+      <tr>
+        <td>{{ COMPONENT_LABELS[name] }} <span class="muted">×{{ weights[name] }}</span></td>
+        <td style="width:40%"><div class="bar"><div style="width: {{ (value * 100)|round|int }}%"></div></div></td>
+        <td>{{ "%.2f"|format(value) }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% if item.reasons %}<p class="muted">{{ item.reasons|join(', ') }}</p>{% endif %}
+  </article>
+</div>
+
+<h3>Description</h3>
+<p>{{ description_html }}</p>
+
+<div class="grid">
+  <div>
+    <h3>Price history</h3>
+    <table>
+      {% for seen_at, price in history %}<tr><td>{{ seen_at|date }}</td><td>{{ price|czk }}</td></tr>{% endfor %}
+    </table>
+  </div>
+  <div>
+    <h3>Nearby</h3>
+    <table>
+      {% for key, label in POI_LABELS.items() %}{% if key in l.poi and l.poi[key] < 100000 %}
+      <tr><td>{{ label }}</td><td>{{ "%.1f"|format(l.poi[key] / 1000) }} km</td></tr>
+      {% endif %}{% endfor %}
+    </table>
+  </div>
+</div>
+
+{% if l.lat is not none %}
+<h3>Location</h3>
+<div id="minimap" style="height: 320px; border-radius: .5rem;"></div>
+<script>
+  const m = L.map('minimap').setView([{{ l.lat }}, {{ l.lon }}], 13);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 18, attribution: '&copy; OpenStreetMap contributors'}).addTo(m);
+  L.marker([{{ l.lat }}, {{ l.lon }}]).addTo(m);
+</script>
+<p class="muted">The pin may be approximate: listings often show only the municipality.</p>
+{% endif %}
+{% endblock %}

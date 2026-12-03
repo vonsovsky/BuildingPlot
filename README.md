@@ -9,8 +9,27 @@ Sources: **Sreality.cz** (public JSON API). Bezrealitky.cz and realitni-pes.cz a
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
+.venv/bin/pip install -e ".[dev,web]"
 ```
+
+## Web UI
+
+```bash
+.venv/bin/python -m plotfinder serve     # then open http://127.0.0.1:8000
+```
+
+The web UI downloads the latest database from the `data` branch first; use `--no-pull` to skip that.
+
+- **Listings**: cards with photo, price, m², Kč/m², distance, score and the reasons behind it. Filter by text, price, area,
+  km and region. Views: new, favourites, hidden, sent. "Ignore my limits" shows every plot, with the keyword that
+  excluded it.
+- **Map**: the same filters, with markers coloured by score.
+- **Plot detail**: photos, description (excluded keywords highlighted), score breakdown, price history and nearby
+  amenities.
+- **Settings**: every `config.yaml` option, with a live preview of what passes and what would be sent at 09:00.
+  *Save* writes `config.yaml` and keeps its comments. *Save & push* also commits and pushes it.
+- **Hide / Favourite**: stored in `flags.yaml`. Hidden plots are never sent to Telegram. Use
+  *Push hidden/favourites* (or *Save & push*) so the daily run knows about them.
 
 ## Usage
 
@@ -52,7 +71,8 @@ winter time. GitHub sometimes starts scheduled jobs 5–20 minutes late.
 - **Run manually:** repo → Actions → *Daily plot search* → *Run workflow*. Tick *dry run* to skip Telegram.
   From the terminal: `gh workflow run daily.yml -f dry_run=true`.
 - **Failures:** if a source fails, the run fails and GitHub emails you.
-- **Settings:** commit and push changes to `config.yaml`. The next run uses them.
+- **Settings:** commit and push changes to `config.yaml` and `flags.yaml`, or use *Save & push* in the web UI.
+  The next run uses them.
 
 ## Telegram
 
