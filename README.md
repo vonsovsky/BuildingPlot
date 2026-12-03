@@ -1,0 +1,50 @@
+# BuildingPlot
+
+Finds building plots (stavební pozemky) for sale in Jihomoravský and Zlínský kraj, scores them by your settings
+and sends the most interesting new offer to Telegram once a day.
+
+Sources: **Sreality.cz** (public JSON API). Bezrealitky.cz and realitni-pes.cz are planned.
+
+## Setup
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+```
+
+## Usage
+
+```bash
+# Fetch, score and print the top 5. Sends nothing.
+.venv/bin/python -m plotfinder run --dry-run
+
+# Fetch, score and send the best new offer to Telegram
+.venv/bin/python -m plotfinder run
+
+# Tests
+.venv/bin/python -m pytest
+```
+
+Add `-v` for detailed logs, for example `python -m plotfinder -v run --dry-run`.
+
+Data is stored in `data/plots.sqlite`, with first-seen dates, price history and removed listings.
+
+## Settings: `config.yaml`
+
+| Section | What it does |
+|---|---|
+| `fetch.delay_seconds` | Pause between HTTP calls. Slow values (60, 3600) are fine; long runs pause at `max_run_minutes` and resume next run. |
+| `filters` | Hard limits: price, area, max km from cities, and `exclude_keywords` (recreational plots, cottages, co-ownership shares, auctions). |
+| `cities` | Reference cities used for distances (straight line). |
+| `scoring` | Weights for price/m² vs. district median, distance, total price, amenities (school, shop, bus) and freshness (new or price drop). |
+| `telegram` | `top_n` offers per day, and `min_score`. If no new offer reaches `min_score`, nothing is sent. |
+
+Each Sreality listing that passes the filters has its detail page fetched once, so the description can be
+checked against `exclude_keywords`. Agents often list recreational (cottage-only) plots as "stavební".
+
+## Telegram
+
+1. In Telegram, message **@BotFather** with `/newbot` and copy the token.
+2. Send any message to your new bot.
+3. `export TELEGRAM_BOT_TOKEN=...` and run `python -m plotfinder test-telegram`. This prints your chat id.
+4. `export TELEGRAM_CHAT_ID=...` and run `test-telegram` again. A test message arrives.

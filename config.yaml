@@ -1,0 +1,48 @@
+# BuildingPlot settings. Secrets (Telegram token / chat id) come from environment variables, never from this file.
+
+regions: [jihomoravsky, zlinsky]
+
+sources:
+  sreality: true
+
+fetch:
+  delay_seconds: 5          # pause between HTTP calls; slower is fine (60, 3600, ...)
+  max_run_minutes: 340      # stop before GitHub Actions' 6 h limit; the next run resumes where this one stopped
+  full_sweep_weekday: sun   # weekly full pass (detects removed listings); other days are incremental where supported
+
+# Hard limits: listings outside them are never sent to Telegram.
+filters:
+  price_min: null
+  price_max: 3000000
+  area_min: 600
+  area_max: 2000
+  max_km:                   # the plot must be within this straight-line distance of at least one of these cities
+    Brno: 40
+  # Case-insensitive regular expressions matched against the title and description; a match hides the listing.
+  # Catches plots filed as "stavební" that are not suitable for a family house.
+  exclude_keywords:
+    - 'rekreační (pozem|objekt|stavb|chat|zázem)'                         # recreational plot / cottage
+    - 'plo(ch|š)\w* (pro |individuální |hromadné |rodinné )?rekreac'     # zoned for recreation
+    - '\bchat(a|u|y|ou|ky|ku)\b'                                          # cottage
+    # co-ownership share of the plot itself (a share of the access road is fine)
+    - 'podíl\w* (o velikosti |ve výši |id\. |ideální )?\d{1,2}/\d{1,2}\b|ideální(ho|ch)? (podíl\w* )?\d{1,2}/\d{1,2}\b'
+    - 'dražb'                                                             # auction
+    - 'zahrádkářsk|zahrádkov'                                             # allotment colony
+
+# Reference cities [lat, lon] used for distances.
+cities:
+  Brno: [49.1951, 16.6068]
+  Zlín: [49.2265, 17.6707]
+
+# How "interesting" is computed. Weights are relative; each component is 0..1.
+scoring:
+  price_m2_vs_median: 0.35  # cheaper per m² than the district median
+  distance: 0.30            # close to a city from filters.max_km (or any city if max_km is empty)
+  total_price: 0.15         # lower total price
+  amenities: 0.10           # school, shop, bus stop nearby
+  freshness: 0.10           # newly listed or recently reduced price
+
+telegram:
+  enabled: true
+  top_n: 1                  # how many offers per day
+  min_score: 0.5            # send nothing that day if no new offer reaches this score
