@@ -13,6 +13,8 @@ from .config import WEEKDAYS, Secrets, Settings
 from .db import Database, FetchState, utcnow
 from .http import PoliteClient
 from .models import Listing
+from .relist import active_listings as relist_active
+from .relist import expand_to_plots, find_relists
 from .notify.telegram import TelegramClient
 from .scoring import ScoredListing, score_listings
 from .sources import Source, enabled_sources
@@ -186,8 +188,13 @@ def pick_candidates(
     sources_with_details: set[str] = frozenset(),
     hidden_ids: set[str] = frozenset(),
 ) -> list[ScoredListing]:
-    exclude = db.sent_ids() | hidden_ids
-    scored = score_listings(db.active_listings(), settings, now, exclude_ids=exclude)
+    all_listings = db.all_listings()
+    index = find_relists(all_listings)
+    active = relist_active(all_listings, index)
+    # A plot sent or hidden once stays excluded when it is re-listed as a new ad.
+    excluded_plots = expand_to_plots(db.sent_ids() | set(hidden_ids), index)
+    exclude = {l.id for l in active if index.root(l.id) in excluded_plots}
+    scored = score_listings(active, settings, now, exclude_ids=exclude)
     ready = [s for s in scored if not needs_details(s.listing, sources_with_details)]
     return [s for s in ready if s.score >= settings.telegram.min_score][: settings.telegram.top_n]
 

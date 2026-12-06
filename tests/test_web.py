@@ -161,3 +161,12 @@ def test_list_query_roundtrip():
     q = ListQuery.from_params({"price_max": "2000000", "sort": "price", "all_plots": "1", "page": "2", "q": ""})
     assert q.to_params() == "price_max=2000000&sort=price&all_plots=1&page=2"
     assert ListQuery.from_params({"price_max": "abc", "sort": "evil"}).sort == "score"
+
+
+def test_trends_page_and_static(env):
+    client, *_ = env
+    html = client.get("/trends?period=all&scope=all").text
+    assert "Plots on the market" in html and 'id="chart-median"' in html
+    assert '"dates":' in html  # chart data embedded
+    assert client.get("/static/charts.js").status_code == 200
+    assert client.get("/trends?period=evil&scope=x").status_code == 200  # bad params fall back to defaults

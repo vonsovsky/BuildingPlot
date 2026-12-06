@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block title %}Trends · BuildingPlot{% endblock %}
+{% block content %}
+<h2>Trends</h2>
+
+<form class="trend-filters" method="get" action="/trends">
+  <select name="period" aria-label="Period" onchange="this.form.submit()">
+    {% for key, label in PERIODS.items() %}<option value="{{ key }}" {% if tq.period == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <select name="region" aria-label="Region" onchange="this.form.submit()">
+    <option value="">Both regions</option>
+    {% for r in REGION_ORDER %}<option {% if tq.region == r %}selected{% endif %}>{{ r }}</option>{% endfor %}
+  </select>
+  <select name="scope" aria-label="Which plots" onchange="this.form.submit()">
+    {% for key, label in SCOPES.items() %}<option value="{{ key }}" {% if tq.scope == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <noscript><button type="submit">Apply</button></noscript>
+</form>
+
+{% if not t.has_data %}
+<p>No data yet. The daily run collects it.</p>
+{% else %}
+<p class="muted">
+  {{ t.start|day }} – {{ t.end|day }}.
+  {% if t.start == t.tracking_start and tq.period != 'all' %}History starts on {{ t.tracking_start|day }}, so this period is shorter than selected.{% endif %}
+  A re-listed plot counts as one plot. "Gone" means the ad was taken down: sold <em>or</em> withdrawn.
+  {% if tq.scope == 'limits' %}Only plots within your limits from <a href="/settings">Settings</a>.{% endif %}
+</p>
+
+{% set k = t.kpis %}
+<div class="kpis">
+  <div class="kpi">
+    <div class="kpi-label">Plots on the market</div>
+    <div class="kpi-value">{{ k.on_market }}</div>
+    {% set d = k.on_market_delta %}
+    <div class="kpi-delta {{ 'good' if d > 0 else 'bad' if d < 0 else '' }}">{{ '▲' if d > 0 else '▼' if d < 0 else '' }} {{ ('%+d'|format(d)).replace('-', '−') }} since {{ t.start.day }}. {{ t.start.month }}.</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Median price per m²</div>
+    <div class="kpi-value">{{ k.median_m2|czk('–') }}</div>
+    {% set d = k.median_m2_pct %}
+    <div class="kpi-delta {{ 'good' if d is not none and d < 0 else 'bad' if d is not none and d > 0 else '' }}">
+      {% if d is none %}–{% else %}{{ '▼' if d < 0 else '▲' if d > 0 else '' }} {{ d|pct(1) }} since {{ t.start.day }}. {{ t.start.month }}.{% endif %}</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">New plots</div>
+    <div class="kpi-value">{{ k.new }}</div>
+    <div class="kpi-delta">re-lists not counted</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Gone from the market</div>
+    <div class="kpi-value">{{ k.gone }}</div>
+    <div class="kpi-delta">{% if k.median_days_gone is not none %}median {{ k.median_days_gone|round|int }} days listed{% else %}listed since before tracking{% endif %}</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Price cuts</div>
+    <div class="kpi-value">{{ k.price_cuts }}</div>
+    <div class="kpi-delta">{{ k.relisted }} re-listed</div>
+  </div>
+</div>
+
+<div class="grid">
+  <article>
+    <header><strong>Median price per m²</strong> <span class="muted">Kč/m², plots on the market that day</span></header>
+    <div id="chart-median"></div>
+  </article>
+  <article>
+    <header><strong>Plots on the market</strong> <span class="muted">per day</span></header>
+    <div id="chart-supply"></div>
+  </article>
+</div>
+<article>
+  <header><strong>New and gone plots per week</strong> <span class="muted">new above the line, gone below; re-lists are neither</span></header>
+  <div id="chart-flow"></div>
+</article>
+
+<article>
+  <header><strong>Price cuts</strong> <span class="muted">{{ t.price_cuts|length }} in this period, biggest first</span></header>
+  {% if t.price_cuts %}
+  <div class="overflow-auto"><table class="striped num">
+    <thead><tr><th>Plot</th><th>Was</th><th>Now</th><th>Change</th><th>Date</th><th></th></tr></thead>
+    <tbody>
+    {% for r in t.price_cuts %}
+      <tr>
+        <td><a href="/plot/{{ r.listing.id }}">{{ r.listing.municipality }}</a> <span class="muted">{{ r.listing.district }} · {{ r.listing.area_m2|m2 }}</span></td>
+        <td>{{ r.old|czk }}</td><td>{{ r.new|czk }}</td><td><strong>{{ r.pct|pct }}</strong></td><td>{{ r.date|date }}</td>
+        <td>{% if r.relist %}<span class="badge relist">re-listed cheaper</span>{% endif %}{% if not r.online %}<span class="badge removed">gone</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="muted">No price cuts in this period.</p>{% endif %}
+</article>
+
+<article>
+  <header><strong>Gone from the market</strong> <span class="muted">last asking price; may be sold or withdrawn</span></header>
+  {% if t.gone %}
+  <div class="overflow-auto"><table class="striped num">
+    <thead><tr><th>Plot</th><th>Last price</th><th>Kč/m²</th><th>Days listed</th><th>Gone</th></tr></thead>
+    <tbody>
+    {% for r in t.gone %}
+      <tr>
+        <td><a href="/plot/{{ r.listing.id }}">{{ r.listing.municipality }}</a> <span class="muted">{{ r.listing.district }} · {{ r.listing.area_m2|m2 }}</span>
+          {% if r.ads > 1 %}<span class="badge relist">{{ r.ads }} ads</span>{% endif %}</td>
+        <td>{{ r.price|czk }}</td><td>{{ r.price_m2|czk('–') }}</td>
+        <td>{{ '≥ ' if r.at_least }}{{ r.days }}</td><td>{{ r.gone|date }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="muted">"≥" = already listed when tracking started, so the real time on the market is longer.</p>
+  {% else %}<p class="muted">No plots gone in this period.</p>{% endif %}
+</article>
+
+<article>
+  <header><strong>Re-listed plots</strong> <span class="muted">taken down and posted again as a new ad</span></header>
+  {% if t.relisted %}
+  <div class="overflow-auto"><table class="striped num">
+    <thead><tr><th>Plot (new ad)</th><th>Previous ad</th><th>Old price</th><th>New price</th><th>Change</th><th>Re-listed</th></tr></thead>
+    <tbody>
+    {% for r in t.relisted %}
+      <tr>
+        <td><a href="/plot/{{ r.listing.id }}">{{ r.listing.municipality }}</a> <span class="muted">{{ r.listing.area_m2|m2 }}</span></td>
+        <td><a href="{{ r.previous.url }}" target="_blank" rel="noopener">listed {{ r.previous.first_seen|date }}</a></td>
+        <td>{{ r.old|czk }}</td><td>{{ r.new|czk }}</td><td>{{ r.pct|pct }}</td><td>{{ r.date|date }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="muted">No re-listed plots detected in this period. Matching rule: same place (≤150 m), same area (±2 %), price within ±25 %, new ad appeared when the old one disappeared.</p>{% endif %}
+</article>
+
+<article>
+  <header><strong>By district</strong> <span class="muted">{{ t.start.day }}. {{ t.start.month }}. vs {{ t.end.day }}. {{ t.end.month }}.</span></header>
+  <div class="overflow-auto"><table class="striped num">
+    <thead><tr><th>District</th><th>On market</th><th>Median Kč/m² {{ t.start.day }}. {{ t.start.month }}.</th><th>Median Kč/m² now</th><th>Change</th><th>New</th><th>Gone</th></tr></thead>
+    <tbody>
+    {% for r in t.districts %}
+      <tr>
+        <td>{{ r.district }}</td><td>{{ r.now }}</td><td>{{ r.median_start|czk('–') }}</td><td>{{ r.median_end|czk('–') }}</td>
+        <td>{{ r.change|pct(1) }}</td><td>{{ r.new }}</td><td>{{ r.gone }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="muted">Medians need at least 3 plots with a price; otherwise "–".</p>
+</article>
+
+<script type="application/json" id="trend-data">{{ chart|tojson }}</script>
+<script type="module">
+  import { lineChart, divergingColumns } from '/static/charts.js';
+  const data = JSON.parse(document.getElementById('trend-data').textContent);
+  lineChart(document.getElementById('chart-median'), {
+    dates: data.dates, series: data.median, unit: 'Kč/m²', label: 'Median asking price per m² by region, per day',
+  });
+  lineChart(document.getElementById('chart-supply'), {
+    dates: data.dates, series: data.supply, zero: true, area: data.supply.length === 1,
+    label: 'Number of plots on the market by region, per day',
+  });
+  const w = data.weeks;
+  divergingColumns(document.getElementById('chart-flow'), {
+    labels: w.map(x => x.label), ranges: w.map(x => x.range),
+    up: { name: 'New plots', color: '#2a78d6', values: w.map(x => x.new) },
+    down: { name: 'Gone', color: '#e34948', values: w.map(x => x.gone) },
+    extra: { name: 'Re-listed', values: w.map(x => x.relisted) },
+    label: 'New and gone plots per week',
+  });
+</script>
+{% endif %}
+{% endblock %}

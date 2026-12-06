@@ -11,6 +11,7 @@
       {% if l.previous_price_czk and l.price_czk and l.price_czk < l.previous_price_czk %}<span class="badge drop">price ↓</span>{% endif %}
       {% if l.id in fav_ids %}<span class="badge fav">★</span>{% endif %}
       {% if l.id in sent_ids %}<span class="badge sent">sent</span>{% endif %}
+      {% if l.id in relisted_ids %}<span class="badge relist" title="Taken down and posted again as a new ad">re-listed</span>{% endif %}
       {% if q.all_plots or q.show in ('hidden', 'favourites', 'sent') %}
         {% set excl = matched_exclusion(l, settings) %}{% if excl %}<span class="badge excl" title="exclude_keywords match">“{{ excl }}”</span>{% endif %}
       {% endif %}

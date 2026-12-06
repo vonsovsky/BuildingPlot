@@ -179,6 +179,16 @@ class Database:
         rows = self.conn.execute("SELECT * FROM listings WHERE removed_at IS NULL").fetchall()
         return [self._row_to_listing(r) for r in rows]
 
+    def all_listings(self) -> list[Listing]:
+        """Including removed ones (needed for re-list detection and trends)."""
+        return [self._row_to_listing(r) for r in self.conn.execute("SELECT * FROM listings")]
+
+    def all_price_history(self) -> dict[str, list[tuple[datetime, int | None]]]:
+        out: dict[str, list[tuple[datetime, int | None]]] = {}
+        for r in self.conn.execute("SELECT listing_id, seen_at, price_czk FROM price_history ORDER BY seen_at"):
+            out.setdefault(r["listing_id"], []).append((_dt(r["seen_at"]), r["price_czk"]))
+        return out
+
     def get(self, listing_id: str) -> Listing | None:
         row = self.conn.execute("SELECT * FROM listings WHERE id = ?", (listing_id,)).fetchone()
         return self._row_to_listing(row) if row else None

@@ -16,6 +16,11 @@
   {% if l.removed_at %}<span class="badge removed">removed {{ l.removed_at|date }}</span>{% endif %}
   {% if l.id in sent_ids %}<span class="badge sent">sent to Telegram</span>{% endif %}
 </p>
+{% if chain|length > 1 %}
+<p class="ok">♻ <strong>Re-listed plot.</strong> The same plot was advertised before:
+  {% for ad in chain %}{% if ad.id != l.id %}<a href="{{ ad.url }}" target="_blank" rel="noopener">ad from {{ ad.first_seen|date }}</a>{% if ad.removed_at %} (taken down {{ ad.removed_at|date }}){% endif %}{% if not loop.last %}, {% endif %}{% endif %}{% endfor %}.
+  "First seen" and the price history below cover all its ads.</p>
+{% endif %}
 {% if excluded %}<p class="error">Hidden by your <code>exclude_keywords</code>: matched “<mark>{{ excluded }}</mark>” (highlighted below).</p>{% endif %}
 {% if not passes %}<p class="muted">⚠ Outside your hard limits from Settings (price, area or distance).</p>{% endif %}
 {% include "_flag_buttons.html" %}
@@ -52,7 +57,8 @@
   <div>
     <h3>Price history</h3>
     <table>
-      {% for seen_at, price in history %}<tr><td>{{ seen_at|date }}</td><td>{{ price|czk }}</td></tr>{% endfor %}
+      {% for seen_at, price, ad in history %}<tr><td>{{ seen_at|date }}</td><td>{{ price|czk }}</td>
+        <td class="muted">{% if chain|length > 1 %}{{ 'this ad' if ad.id == l.id else 'earlier ad' }}{% endif %}</td></tr>{% endfor %}
     </table>
   </div>
   <div>

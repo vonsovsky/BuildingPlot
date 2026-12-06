@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup, escape
 from pydantic import ValidationError
@@ -22,8 +23,12 @@ from ..config import WEEKDAYS, Settings, load_settings, save_settings
 from ..db import Database, utcnow
 from ..flags import Flags, load_flags, toggle_flag
 from ..notify.telegram import fmt_czk
+from ..models import Listing
 from ..pipeline import needs_details
+from ..relist import RelistIndex, expand_to_plots, find_relists
+from ..relist import active_listings as relist_active
 from ..scoring import ScoredListing, matched_exclusion, passes_filters, score_listings
+from ..trends import PERIODS, REGION_ORDER, SCOPES, TrendQuery, build_trends
 from ..sources import enabled_sources
 
 PAGE_SIZE = 48
@@ -64,6 +69,9 @@ COMPONENT_LABELS = {
     "amenities": "Amenities nearby",
     "freshness": "New / price drop",
 }
+# Color follows the region on every chart (validated categorical slots 1 and 2).
+REGION_COLORS = {"Jihomoravský kraj": "#2a78d6", "Zlínský kraj": "#eb6834"}
+REGION_SHORT = {"Jihomoravský kraj": "JMK", "Zlínský kraj": "Zlínský"}
 _CITY_LINE = re.compile(r"^\s*(.+?)\s*[:=]\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$")
 
 
@@ -116,25 +124,50 @@ class ListQuery:
         return urlencode(out)
 
 
-def query_listings(db: Database, settings: Settings, flags: Flags, q: ListQuery, now: datetime) -> list[ScoredListing]:
+@dataclass
+class Market:
+    """All ads plus the re-list index; `active` has re-list history applied."""
+
+    all: list[Listing]
+    index: RelistIndex
+    active: list[Listing]
+    sent_plots: set[str]
+
+    @classmethod
+    def load(cls, db: Database) -> Market:
+        all_listings = db.all_listings()
+        index = find_relists(all_listings)
+        return cls(all_listings, index, relist_active(all_listings, index), expand_to_plots(db.sent_ids(), index))
+
+    def flagged(self, listing_id: str, ids: set[str]) -> bool:
+        """True if this ad, or an earlier ad of the same plot, is in `ids`."""
+        return self.index.root(listing_id) in expand_to_plots(ids, self.index)
+
+    def was_sent(self, listing_id: str) -> bool:
+        return self.index.root(listing_id) in self.sent_plots
+
+
+def query_listings(market: Market, settings: Settings, flags: Flags, q: ListQuery, now: datetime) -> list[ScoredListing]:
     special_view = q.show in ("hidden", "favourites", "sent")
-    sent = db.sent_ids()
+    hidden_plots = expand_to_plots(flags.hidden, market.index)
+    fav_plots = expand_to_plots(flags.favourite, market.index)
+    root = market.index.root
     scored = score_listings(
-        db.active_listings(),
+        market.active,
         settings,
         now,
-        exclude_ids=set() if q.show == "hidden" else flags.hidden,
+        exclude_ids=set() if q.show == "hidden" else {l.id for l in market.active if root(l.id) in hidden_plots},
         apply_filters=not (q.all_plots or special_view),
     )
     needle = q.q.casefold()
     out = []
     for s in scored:
         l = s.listing
-        if q.show == "hidden" and l.id not in flags.hidden:
+        if q.show == "hidden" and root(l.id) not in hidden_plots:
             continue
-        if q.show == "favourites" and l.id not in flags.favourite:
+        if q.show == "favourites" and root(l.id) not in fav_plots:
             continue
-        if q.show == "sent" and l.id not in sent:
+        if q.show == "sent" and not market.was_sent(l.id):
             continue
         if q.show == "new" and not (l.first_seen and now - l.first_seen <= timedelta(days=NEW_DAYS)):
             continue
@@ -272,6 +305,18 @@ def _date(dt: datetime | None) -> str:
     return dt.astimezone(LOCAL_TZ).strftime("%-d. %-m. %Y") if dt else "–"
 
 
+def _pct_text(value: float | None, digits: int = 0) -> str:
+    if value is None:
+        return "–"
+    if digits == 0 and 0 < abs(value) < 1:
+        digits = 1  # avoid "−0 %"
+    return f"{value:+.{digits}f} %".replace("-", "−")
+
+
+def _day(d) -> str:
+    return f"{d.day}. {d.month}. {d.year}" if d else "–"
+
+
 def highlight(text: str | None, match: str | None) -> Markup:
     if not text:
         return Markup('<span class="muted">No description downloaded yet.</span>')
@@ -291,9 +336,10 @@ def create_app(
     repo: Path = Path("."),
 ) -> FastAPI:
     app = FastAPI(title="BuildingPlot", docs_url=None, redoc_url=None)
+    app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
     templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
     env = templates.env
-    env.filters.update(czk=_czk, m2=_m2, dist=_dist, date=_date)
+    env.filters.update(czk=_czk, m2=_m2, dist=_dist, date=_date, pct=_pct_text, day=_day)
     env.globals.update(
         REGIONS=REGIONS, SORTS=SORTS, SHOWS=SHOWS, POI_LABELS=POI_LABELS,
         COMPONENT_LABELS=COMPONENT_LABELS, WEEKDAYS=WEEKDAYS, matched_exclusion=matched_exclusion,
@@ -302,12 +348,15 @@ def create_app(
     def open_db() -> Database:
         return Database(db_path)
 
-    def base_context(settings: Settings, flags: Flags, sent: set[str]) -> dict:
+    def base_context(settings: Settings, flags: Flags, market: Market | None) -> dict:
+        ids = [l.id for l in market.all] if market else []
         return {
             "settings": settings,
             "fav_ids": flags.favourite,
             "hidden_ids": flags.hidden,
-            "sent_ids": sent,
+            # Plot-level: true for a re-listed ad when an earlier ad of the plot was sent.
+            "sent_ids": {i for i in ids if market.was_sent(i)},
+            "relisted_ids": set(market.index.predecessor) if market else set(),
             "now": utcnow(),
             "new_days": NEW_DAYS,
         }
@@ -319,11 +368,11 @@ def create_app(
         q = ListQuery.from_params(request.query_params)
         settings, flags = load_settings(config_path), load_flags(flags_path)
         with closing(open_db()) as db:
-            items = query_listings(db, settings, flags, q, utcnow())
-            sent = db.sent_ids()
+            market = Market.load(db)
+        items = query_listings(market, settings, flags, q, utcnow())
         pages = max(1, -(-len(items) // PAGE_SIZE))
         q.page = min(q.page, pages)
-        ctx = base_context(settings, flags, sent) | {
+        ctx = base_context(settings, flags, market) | {
             "q": q,
             "items": items[(q.page - 1) * PAGE_SIZE : q.page * PAGE_SIZE],
             "total": len(items),
@@ -337,21 +386,25 @@ def create_app(
     def plot(request: Request, listing_id: str):
         settings, flags = load_settings(config_path), load_flags(flags_path)
         with closing(open_db()) as db:
-            listing = db.get(listing_id)
-            if listing is None:
+            market = Market.load(db)
+            if listing_id not in market.index.by_id:
                 raise HTTPException(404, "Listing not found")
-            others = [l for l in db.active_listings() if l.id != listing_id]
-            history = db.price_history(listing_id)
-            sent = db.sent_ids()
+            chain = market.index.chain(listing_id)
+            # Price history across all ads of this plot (re-lists included).
+            history = [(when, price, ad) for ad in chain for when, price in db.price_history(ad.id)]
+        active = {l.id: l for l in market.active}
+        listing = active.get(listing_id) or market.index.by_id[listing_id]
+        others = [l for l in market.active if l.id != listing_id]
         # Score among all listings so the district median is meaningful.
         scored = next(
             s for s in score_listings(others + [listing], settings, utcnow(), apply_filters=False)
             if s.listing.id == listing_id
         )
         excluded = matched_exclusion(listing, settings)
-        ctx = base_context(settings, flags, sent) | {
+        ctx = base_context(settings, flags, market) | {
             "item": scored,
             "l": listing,
+            "chain": chain,
             "passes": passes_filters(listing, settings, scored.distances_km, check_keywords=False),
             "excluded": excluded,
             "description_html": highlight(listing.description, excluded),
@@ -381,7 +434,7 @@ def create_app(
     def map_page(request: Request):
         q = ListQuery.from_params(request.query_params)
         settings, flags = load_settings(config_path), load_flags(flags_path)
-        ctx = base_context(settings, flags, set()) | {"q": q, "mode": "map"}
+        ctx = base_context(settings, flags, None) | {"q": q, "mode": "map"}
         return templates.TemplateResponse(request, "map.html", ctx)
 
     @app.get("/map.json")
@@ -389,7 +442,8 @@ def create_app(
         q = ListQuery.from_params(request.query_params)
         settings, flags = load_settings(config_path), load_flags(flags_path)
         with closing(open_db()) as db:
-            items = query_listings(db, settings, flags, q, utcnow())
+            market = Market.load(db)
+        items = query_listings(market, settings, flags, q, utcnow())
         return JSONResponse({
             "items": [
                 {
@@ -407,17 +461,49 @@ def create_app(
             ]
         })
 
+    # ---- trends ---------------------------------------------------------------------------
+
+    @app.get("/trends", response_class=HTMLResponse)
+    def trends_page(request: Request):
+        tq = TrendQuery.from_params(request.query_params)
+        settings = load_settings(config_path)
+        with closing(open_db()) as db:
+            market = Market.load(db)
+            history = db.all_price_history()
+        t = build_trends(market.all, history, market.index, settings, tq, datetime.now(LOCAL_TZ).date())
+        series = lambda data: [  # noqa: E731
+            {"name": r, "short": REGION_SHORT[r], "color": REGION_COLORS[r],
+             "values": [None if v is None else round(v) for v in values]}
+            for r, values in data.items()
+        ]
+        chart = {
+            "dates": [d.isoformat() for d in t.days],
+            "median": series(t.median_m2),
+            "supply": series(t.on_market_by_region),
+            "weeks": t.weeks,
+        }
+        ctx = {
+            "t": t, "tq": tq, "chart": chart, "PERIODS": PERIODS, "SCOPES": SCOPES,
+            "REGION_ORDER": REGION_ORDER, "settings": settings,
+        }
+        return templates.TemplateResponse(request, "trends.html", ctx)
+
     # ---- settings -------------------------------------------------------------------------
 
     def build_preview(settings: Settings, flags: Flags) -> dict:
         with closing(open_db()) as db:
-            listings = db.active_listings()
-            sent = db.sent_ids()
+            market = Market.load(db)
+        listings = market.active
         now = utcnow()
-        with_kw = score_listings(listings, settings, now, exclude_ids=flags.hidden)
-        without_kw = score_listings(listings, settings, now, exclude_ids=flags.hidden, keyword_filter=False)
+        hidden_plots = expand_to_plots(flags.hidden, market.index)
+        hidden = {l.id for l in listings if market.index.root(l.id) in hidden_plots}
+        with_kw = score_listings(listings, settings, now, exclude_ids=hidden)
+        without_kw = score_listings(listings, settings, now, exclude_ids=hidden, keyword_filter=False)
         with_details = {s.name for s in enabled_sources(settings) if s.has_details}
-        unsent = [s for s in with_kw if s.listing.id not in sent and not needs_details(s.listing, with_details)]
+        unsent = [
+            s for s in with_kw
+            if not market.was_sent(s.listing.id) and not needs_details(s.listing, with_details)
+        ]
         return {
             "passing": len(with_kw),
             "excluded_count": len(without_kw) - len(with_kw),

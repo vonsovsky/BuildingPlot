@@ -31,6 +31,38 @@
     .ok { background: #d1fae5; padding: .8rem 1rem; border-radius: .5rem; }
     nav .push-status { font-size: .8em; }
     textarea.mono { font-family: ui-monospace, monospace; font-size: .85em; }
+    .badge.relist { background: #ede9fe; }
+
+    /* Trends: stat tiles and charts (palette: dataviz reference, light surface) */
+    .trend-filters { display: flex; gap: .6rem; flex-wrap: wrap; margin-bottom: .5rem; }
+    .trend-filters select { width: auto; margin: 0; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1rem; margin: 1rem 0 1.5rem; }
+    .kpi { background: #fcfcfb; border: 1px solid rgba(11,11,11,.10); border-radius: .5rem; padding: .8rem 1rem; }
+    .kpi-label { color: #52514e; font-size: .85em; }
+    .kpi-value { font-size: 1.9rem; font-weight: 600; color: #0b0b0b; line-height: 1.2; }
+    .kpi-delta { color: #898781; font-size: .8em; }
+    .kpi-delta.good { color: #006300; } .kpi-delta.bad { color: #d03b3b; }
+    table.num td, table.num th { font-variant-numeric: tabular-nums; }
+    .chart { position: relative; }
+    .chart-plot { position: relative; background: #fcfcfb; }
+    .chart-plot svg { display: block; overflow: visible; }
+    .chart-plot svg:focus { outline: 2px solid #2a78d6; outline-offset: 2px; }
+    .chart .tick { fill: #898781; font-size: 11px; font-variant-numeric: tabular-nums; }
+    .chart .end-label { fill: #52514e; font-size: 11px; }
+    .chart-legend { display: flex; gap: 1rem; flex-wrap: wrap; font-size: .8em; color: #52514e; margin-bottom: .3rem; }
+    .chart-legend-item { display: inline-flex; align-items: center; gap: .35rem; }
+    .key { display: inline-block; flex: none; }
+    .key.line { width: 14px; height: 2px; border-radius: 1px; background: var(--c); }
+    .key.rect { width: 10px; height: 10px; border-radius: 2px; background: var(--c); }
+    .key.none { width: 10px; }
+    .chart-tip { position: absolute; top: 8px; pointer-events: none; background: #fff; border: 1px solid rgba(11,11,11,.10);
+                 border-radius: .4rem; padding: .4rem .6rem; font-size: .8em; box-shadow: 0 2px 8px rgba(0,0,0,.08); z-index: 2; white-space: nowrap; }
+    .tip-title { color: #52514e; margin-bottom: .2rem; }
+    .tip-row { display: flex; align-items: center; gap: .4rem; }
+    .tip-row strong { color: #0b0b0b; font-variant-numeric: tabular-nums; }
+    .tip-name { color: #52514e; }
+    .chart-table { margin-top: .4rem; font-size: .85em; }
+    .chart-table summary { color: #52514e; font-size: .9em; }
   </style>
 </head>
 <body>
@@ -40,6 +72,7 @@
       <ul>
         <li><a href="/">Listings</a></li>
         <li><a href="/map">Map</a></li>
+        <li><a href="/trends">Trends</a></li>
         <li><a href="/settings">Settings</a></li>
         <li><button class="outline secondary" style="padding:.25rem .6rem;font-size:.8rem"
                     hx-post="/flags/push" hx-target="#push-status"

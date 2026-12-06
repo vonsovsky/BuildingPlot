@@ -24,6 +24,14 @@ The web UI downloads the latest database from the `data` branch first; use `--no
   km and region. Views: new, favourites, hidden, sent. "Ignore my limits" shows every plot, with the keyword that
   excluded it.
 - **Map**: the same filters, with markers coloured by score.
+- **Trends**: market history over 7, 30 or 90 days, or since tracking began, for both regions or one, and for
+  plots within your limits or all of them. It shows headline numbers, median Kč/m² and supply per region per day,
+  new versus gone plots per week, and tables of price cuts, plots gone from the market (with days listed),
+  re-listed plots, and a district comparison between the start and end of the period.
+- **Re-listing detection**: when an ad disappears and the same plot reappears as a new ad (≤150 m away, same area
+  ±2 %, price within ±25 %, posted when the old ad disappeared), both ads count as one plot. A re-list is not
+  "new", a cheaper re-list counts as a price cut, and a plot already sent to Telegram (or hidden) is never sent
+  again under its new ad.
 - **Plot detail**: photos, description (excluded keywords highlighted), score breakdown, price history and nearby
   amenities.
 - **Settings**: every `config.yaml` option, with a live preview of what passes and what would be sent at 09:00.
